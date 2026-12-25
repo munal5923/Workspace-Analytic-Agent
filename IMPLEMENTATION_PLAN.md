@@ -173,7 +173,7 @@ Build and verify the core security/data invariants **first**, then wire the Pyda
 - `app/agent/models.py`: typed Pydantic schemas for `FileMetadata`, `StagedInput`, `FileProfile`, `ClarificationRequest`, `PlanSpec`, `RunDiagnostics`, `StyleSpec` (extensible hook for Phase 3 Excel color-coding), `PreviewRecord`, `AuditBundle`, `ExportResult`, and `RunRecord`.
 - `app/state.py`: lightweight SQLite session store (`<data_dir>/state.db`) tracking workflow runs (`running`, `awaiting_clarification`, `awaiting_approval`, `exported`, `failed`), chat/clarification turns, previews, and event timeline.
 
-#### Step 0.2 — Security Middleware, Keyring & Path Guards (`app/security.py`, `tests/test_security.py`)
+#### Step 0.2 — Security Middleware, Keyring & Path Guards (`app/security.py`, `tests/test_security.py`) ✅ Complete
 - `generate_session_token()`, `LocalhostSecurityMiddleware` (strict `Host` check → 403, `X-Session-Token` on `/api/*` → 401, no wildcard CORS, defensive headers).
 - `SecretStore` wrapping `keyring` with injectable test backend.
 - `validate_allowed_path()` resolving symlinks and rejecting traversal.
@@ -318,5 +318,5 @@ Added only where the evaluation suite and real team workflows prove clear value,
 
 - **Repository root**: `/home/munal/Desktop/workspace analytic agent/` (Git initialized on `main`)
 - **Initial LLM provider**: Google Gemini (`gemini-2.5-flash` default; OpenAI, Anthropic, and OpenAI-compatible also supported in Settings)
-- **Progress**: Phase 0 — Step 0.1 complete (`5/5` foundation tests passing). Next: Step 0.2 (`app/security.py` + `tests/test_security.py`).
+- **Progress**: Phase 0 — Steps 0.1 & 0.2 complete (`11/11` tests passing). Next: Step 0.3 (`app/agent/tools_local.py`, `app/agent/profiler.py`, `tests/test_profiler.py`).
 

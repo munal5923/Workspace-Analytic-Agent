@@ -1,0 +1,1782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workplace Analytics Agent</title>
+  <script>
+    /*__SESSION_TOKEN_INJECTION__*/
+  </script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #15803d;
+      --success-bg: #f0fdf4;
+      --success-border: #bbf7d0;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --danger: #b91c1c;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      color: var(--text);
+      background: var(--bg);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow: hidden;
+    }
+
+    /* Top bar */
+    .topbar {
+      height: 48px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 650;
+      font-size: 14.5px;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #2563eb, #0f766e);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .version-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-subtle);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .status-pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+    .status-pill.ok .dot { background: #16a34a; }
+    .status-pill.warn { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn); }
+    .status-pill.warn .dot { background: #d97706; }
+
+    /* Main 3-pane layout */
+    .workspace {
+      height: calc(100vh - 48px);
+      display: grid;
+      grid-template-columns: 280px minmax(400px, 1.15fr) minmax(380px, 1fr);
+      gap: 0;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+    }
+    .pane:last-child { border-right: none; }
+    .pane-center { background: var(--bg); }
+
+    .pane-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .pane-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-subtle);
+    }
+
+    /* Buttons */
+    button {
+      font-family: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 5px 10px;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+    }
+    button:hover:not(:disabled) { background: var(--surface-alt); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+      font-weight: 600;
+    }
+    .btn-success:hover:not(:disabled) { background: #166534; }
+    .btn-danger {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+    .btn-xs { padding: 3px 7px; font-size: 11.5px; }
+
+    /* Left Sidebar */
+    .sidebar-controls {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .search-input, input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%;
+      font-family: inherit;
+      font-size: 13px;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+    }
+    .folder-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-subtle);
+    }
+    .folder-chip {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 4px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .file-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .file-item.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .file-item input[type="checkbox"] {
+      margin-top: 3px;
+      width: 15px;
+      height: 15px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .file-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .file-name {
+      font-weight: 600;
+      font-size: 12.5px;
+      word-break: break-word;
+    }
+    .file-sub {
+      font-size: 11px;
+      color: var(--text-subtle);
+      margin-top: 2px;
+    }
+    .sidebar-section {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      flex-shrink: 0;
+    }
+    .recipes-placeholder {
+      font-size: 12px;
+      color: var(--text-subtle);
+      margin-top: 4px;
+    }
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      gap: 8px;
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .sidebar-footer button { flex: 1; }
+
+    /* Center Chat Pane */
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .welcome-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .welcome-card h2 {
+      margin: 0 0 6px 0;
+      font-size: 16px;
+    }
+    .welcome-card p {
+      margin: 0 0 12px 0;
+      color: var(--text-muted);
+    }
+    .starter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .starter-chip {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .msg-user {
+      align-self: flex-end;
+      max-width: 85%;
+      background: var(--primary);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px 12px 2px 12px;
+      box-shadow: var(--shadow-sm);
+      white-space: pre-wrap;
+    }
+    .msg-user-files {
+      font-size: 11px;
+      opacity: 0.9;
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .msg-user-file-tag {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* Progress Stepper Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+    }
+    .badge-primary { background: var(--primary-soft); border-color: #bfdbfe; color: var(--primary); }
+    .badge-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+    .badge-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+    .badge-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+
+    .stepper-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stepper-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .step-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+    .step-dot.done { background: var(--success); }
+    .step-dot.err { background: var(--danger); }
+
+    /* Alerts inside Approval / Export Cards */
+    .alert {
+      border-radius: var(--radius-sm);
+      padding: 9px 11px;
+      margin-top: 8px;
+      font-size: 12.5px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .alert-warning { background: var(--warn-bg); border-color: var(--warn-border); color: #78350f; }
+    .alert-error { background: var(--danger-bg); border-color: var(--danger-border); color: #7f1d1d; }
+    .alert-success { background: var(--success-bg); border-color: var(--success-border); color: #14532d; }
+    .alert-title { font-weight: 700; margin-bottom: 2px; }
+
+    .source-list {
+      margin: 8px 0;
+      padding: 8px 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+    .source-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 0;
+    }
+    .diag-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0;
+    }
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .clarify-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0;
+    }
+
+    /* Composer */
+    .composer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .composer-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11.5px;
+      color: var(--text-subtle);
+    }
+    .mask-inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mask-inline input {
+      width: 190px;
+      padding: 3px 7px;
+      font-size: 11.5px;
+    }
+    .composer-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .composer-row textarea {
+      resize: none;
+      min-height: 54px;
+      max-height: 140px;
+    }
+    .refine-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      color: var(--primary);
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+    .refine-banner.active { display: flex; }
+
+    /* Right Inspector Pane */
+    .tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-subtle);
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+    }
+    .tab-btn.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .inspector-body {
+      flex: 1;
+      overflow: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .tab-panel { display: none; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
+    .tab-panel.active { display: flex; }
+
+    .col-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .col-chip {
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .table-wrap {
+      flex: 1;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    th, td {
+      padding: 6px 9px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid #f1f5f9;
+      text-align: left;
+      white-space: nowrap;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-alt);
+      font-weight: 700;
+      color: var(--text);
+      z-index: 1;
+    }
+    tr:hover td { background: #f8fafc; }
+    .null-cell { color: #94a3b8; font-style: italic; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .kpi-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+    }
+    .kpi-label { font-size: 11px; color: var(--text-subtle); text-transform: uppercase; }
+    .kpi-val { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .script-box {
+      flex: 1;
+      margin: 0;
+      padding: 12px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      border-radius: var(--radius-sm);
+      overflow: auto;
+      white-space: pre;
+    }
+    .action-bar {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      background: var(--surface);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .empty-hint {
+      color: var(--text-subtle);
+      text-align: center;
+      padding: 36px 16px;
+      font-size: 13px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-md);
+      width: 100%;
+      max-width: 560px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .inline-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .folder-list-edit {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .folder-edit-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">WA</div>
+      <span>Workplace Analytics Agent</span>
+      <span class="version-pill" id="appVersion">v0.0.0-dev</span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="status-pill" id="modelStatusPill" title="Open Settings">
+        <span class="dot"></span>
+        <span id="modelStatusText">Checking model...</span>
+      </button>
+      <button type="button" id="newChatBtn">New Session</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT SIDEBAR -->
+    <aside class="pane">
+      <div class="pane-header">
+        <span class="pane-title">Local Sources</span>
+        <button type="button" class="btn-xs" id="refreshFilesBtn">Refresh</button>
+      </div>
+      <div class="sidebar-controls">
+        <input type="text" class="search-input" id="fileSearchInput" placeholder="Filter spreadsheets..." />
+        <div class="folder-chips" id="folderChips"></div>
+      </div>
+      <div class="file-list" id="fileList">
+        <div class="empty-hint">Loading spreadsheets...</div>
+      </div>
+      <div class="sidebar-section">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span class="pane-title">Saved Recipes</span>
+          <span class="badge">Phase 2</span>
+        </div>
+        <div class="recipes-placeholder">Zero-LLM deterministic weekly recipes unlock in Phase 2.</div>
+      </div>
+      <div class="sidebar-footer">
+        <button type="button" id="openSettingsBtn">Settings &amp; API Key</button>
+      </div>
+    </aside>
+
+    <!-- CENTER PANE -->
+    <section class="pane pane-center">
+      <div class="pane-header">
+        <span class="pane-title">Agent Workflow &amp; Approval</span>
+        <span class="badge" id="activeRunBadge">Ready</span>
+      </div>
+      <div class="chat-scroll" id="chatTimeline">
+        <div class="welcome-card" id="welcomeCard">
+          <h2>Clean, reconcile, and merge spreadsheets safely</h2>
+          <p>
+            Select files on the left (or mention them in plain English). Originals are never modified;
+            every run shows a 50-row preview, diagnostics, and the exact Python script for your approval before exporting.
+          </p>
+          <div class="starter-chips">
+            <button type="button" class="starter-chip" data-prompt="Merge the selected files on staff_id, remove duplicate lookup rows, and preserve leading zeros.">Merge &amp; deduplicate on ID</button>
+            <button type="button" class="starter-chip" data-prompt="Trim extra spaces, standardize casing, and summarize totals by region.">Clean text &amp; summarize</button>
+            <button type="button" class="starter-chip" data-prompt="Reconcile both spreadsheets and flag any unmatched records or discrepancies.">Reconcile &amp; flag unmatched</button>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="refine-banner" id="refineBanner">
+          <span id="refineBannerText">Refining active preview</span>
+          <button type="button" class="btn-xs" id="cancelRefineBtn">Cancel Refinement</button>
+        </div>
+        <div class="composer-meta">
+          <span id="selectedCountText">No files checked (agent will search allowlisted folders)</span>
+          <label class="mask-inline" title="Comma-separated column names to replace with format-preserving placeholders before sending samples to the LLM">
+            <span>Mask PII cols:</span>
+            <input type="text" id="maskColsInput" placeholder="e.g. phone, email, bvn" />
+          </label>
+        </div>
+        <div class="composer-row">
+          <textarea id="promptInput" placeholder="Describe what you want to do with your spreadsheets... (Enter to send, Shift+Enter for new line)"></textarea>
+          <button type="button" class="btn-primary" id="sendBtn" style="height:54px;padding:0 18px;">Run</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT INSPECTOR PANE -->
+    <aside class="pane">
+      <div class="pane-header">
+        <div class="tabs">
+          <button type="button" class="tab-btn active" data-tab="preview">Preview</button>
+          <button type="button" class="tab-btn" data-tab="diagnostics">Diagnostics</button>
+          <button type="button" class="tab-btn" data-tab="script">Script</button>
+        </div>
+        <button type="button" class="btn-xs" id="copyScriptBtn" style="display:none;">Copy Script</button>
+      </div>
+      <div class="inspector-body">
+        <div class="tab-panel active" id="tab-preview">
+          <div class="empty-hint" id="previewEmpty">Run a transformation to inspect the first 50 output rows and column stats here.</div>
+          <div class="col-chips" id="previewColChips"></div>
+          <div class="table-wrap" id="previewTableWrap" style="display:none;"></div>
+        </div>
+        <div class="tab-panel" id="tab-diagnostics">
+          <div class="empty-hint" id="diagEmpty">Diagnostics (row counts, join match rates, totals, and alerts) appear here after preview.</div>
+          <div id="diagContent" style="display:none;flex-direction:column;gap:10px;"></div>
+        </div>
+        <div class="tab-panel" id="tab-script">
+          <div class="empty-hint" id="scriptEmpty">The generated read-only <code>transform.py</code> script appears here.</div>
+          <pre class="script-box" id="scriptCode" style="display:none;"></pre>
+        </div>
+      </div>
+      <div class="action-bar">
+        <button type="button" id="openFolderBtn" disabled>Open Output Folder</button>
+        <button type="button" id="openExcelBtn" disabled>Open Excel File</button>
+        <button type="button" disabled title="Available in Phase 2">Save as Recipe (Phase 2)</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <span>Settings &amp; Credentials</span>
+        <button type="button" class="btn-xs" id="closeSettingsBtn">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="setProvider">LLM Provider</label>
+          <select id="setProvider">
+            <option value="gemini">Google Gemini (Default)</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="openai_compatible">OpenAI-Compatible Endpoint</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setModel">Model Name</label>
+          <input type="text" id="setModel" placeholder="e.g. gemini-2.5-flash" />
+        </div>
+        <div class="field-group" id="baseUrlGroup" style="display:none;">
+          <label class="field-label" for="setBaseUrl">Custom Base URL</label>
+          <input type="text" id="setBaseUrl" placeholder="https://api.example.com/v1" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setApiKey">
+            <span>API Key (Stored securely in OS Keyring)</span>
+            <span class="badge" id="apiKeyBadge">Checking...</span>
+          </label>
+          <div class="inline-row">
+            <input type="password" id="setApiKey" placeholder="Paste new API key (leave blank to keep existing)" />
+            <button type="button" class="btn-danger btn-xs" id="clearKeyBtn">Clear Key</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label">Allowlisted Input Folders (Read-Only Sources)</label>
+          <div class="folder-list-edit" id="allowlistedEditList"></div>
+          <div class="inline-row">
+            <input type="text" id="newFolderInput" placeholder="/path/to/folder" />
+            <button type="button" class="btn-xs" id="addFolderBtn">Add</button>
+            <button type="button" class="btn-xs" id="browseInputBtn" style="display:none;">Browse...</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setOutputDir">Export Output Folder</label>
+          <div class="inline-row">
+            <input type="text" id="setOutputDir" />
+            <button type="button" class="btn-xs" id="browseOutputBtn" style="display:none;">Browse...</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="setTimeout">Sandbox Timeout (seconds)</label>
+          <input type="number" id="setTimeout" min="5" max="600" value="60" />
+        </div>
+        <div id="settingsMsg"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancelSettingsBtn">Cancel</button>
+        <button type="button" class="btn-primary" id="saveSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILE PROFILE MODAL -->
+  <div class="modal-backdrop" id="profileModal">
+    <div class="modal" style="max-width:680px;">
+      <div class="modal-header">
+        <span id="profileModalTitle">Spreadsheet Profile</span>
+        <button type="button" class="btn-xs" id="closeProfileBtn">Close</button>
+      </div>
+      <div class="modal-body" id="profileModalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const SESSION_TOKEN = window.__SESSION_TOKEN__ || "";
+
+      const state = {
+        files: [],
+        selectedFileIds: new Set(),
+        settings: null,
+        apiKeyStatus: {},
+        folderPickerSupported: false,
+        editFolders: [],
+        clearApiKeyFlag: false,
+        busy: false,
+        activeRunId: null,
+        activePreview: null,
+        refineMode: false,
+        lastExport: null,
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function escapeHtml(val) {
+        return String(val ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function formatIsoShort(iso) {
+        if (!iso) return "";
+        try {
+          return new Date(iso).toLocaleString();
+        } catch {
+          return iso;
+        }
+      }
+
+      async function apiFetch(path, options = {}) {
+        const headers = Object.assign(
+          { "X-Session-Token": SESSION_TOKEN },
+          options.headers || {}
+        );
+        if (options.body && typeof options.body === "string" && !headers["Content-Type"]) {
+          headers["Content-Type"] = "application/json";
+        }
+        return fetch(path, Object.assign({}, options, { headers }));
+      }
+
+      async function apiJson(path, options = {}) {
+        const res = await apiFetch(path, options);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const err = new Error(data.detail || `HTTP ${res.status}`);
+          err.status = res.status;
+          err.data = data;
+          throw err;
+        }
+        return data;
+      }
+
+      // Stream SSE via fetch() so X-Session-Token stays strictly in headers (never in URL).
+      async function consumeSseStream(path, payload, handlers) {
+        const res = await apiFetch(path, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.detail || `HTTP ${res.status}`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        function processBlock(block) {
+          let eventName = "message";
+          const dataLines = [];
+          for (const line of block.split(/\r?\n/)) {
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (!dataLines.length) return;
+          try {
+            const parsed = JSON.parse(dataLines.join("\n"));
+            if (handlers[eventName]) handlers[eventName](parsed);
+          } catch (e) {
+            console.error("Failed to parse SSE event", eventName, e);
+          }
+        }
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split(/\r?\n\r?\n/);
+          buffer = blocks.pop() || "";
+          for (const b of blocks) {
+            if (b.trim()) processBlock(b);
+          }
+        }
+        if (buffer.trim()) processBlock(buffer);
+      }
+
+      // ---- Health & Files ----
+      async function loadHealth() {
+        const info = await apiJson("/api/health");
+        $("appVersion").textContent = `v${info.version}`;
+        const pill = $("modelStatusPill");
+        pill.classList.remove("ok", "warn");
+        if (info.has_api_key) {
+          pill.classList.add("ok");
+          $("modelStatusText").textContent = `${info.provider} · ${info.model}`;
+        } else {
+          pill.classList.add("warn");
+          $("modelStatusText").textContent = `${info.provider} · API key needed`;
+        }
+      }
+
+      function updateSelectedCount() {
+        const n = state.selectedFileIds.size;
+        $("selectedCountText").textContent = n
+          ? `${n} file(s) selected`
+          : "No files checked (agent will search allowlisted folders)";
+      }
+
+      function renderFiles() {
+        const filter = $("fileSearchInput").value.trim().toLowerCase();
+        const listEl = $("fileList");
+        const filtered = state.files.filter((f) =>
+          !filter ||
+          f.filename.toLowerCase().includes(filter) ||
+          f.folder_label.toLowerCase().includes(filter)
+        );
+
+        if (!filtered.length) {
+          listEl.innerHTML = `<div class="empty-hint">No CSV or Excel files found.<br/>Check allowlisted folders in Settings.</div>`;
+          updateSelectedCount();
+          return;
+        }
+
+        listEl.innerHTML = filtered
+          .map((f) => {
+            const checked = state.selectedFileIds.has(f.file_id);
+            const sheetsLabel =
+              f.extension === ".csv"
+                ? "CSV"
+                : `${f.sheet_names.length} sheet${f.sheet_names.length === 1 ? "" : "s"}`;
+            return `
+              <div class="file-item ${checked ? "selected" : ""}" data-fid="${escapeHtml(f.file_id)}">
+                <input type="checkbox" class="file-cb" data-fid="${escapeHtml(f.file_id)}" ${checked ? "checked" : ""} />
+                <div class="file-meta">
+                  <div class="file-name">${escapeHtml(f.filename)}</div>
+                  <div class="file-sub">${escapeHtml(sheetsLabel)} · ${formatBytes(f.size_bytes)} · ${escapeHtml(formatIsoShort(f.modified_at_utc))}</div>
+                </div>
+                <button type="button" class="btn-xs inspect-file-btn" data-fid="${escapeHtml(f.file_id)}" title="Inspect schema & sample">Info</button>
+              </div>
+            `;
+          })
+          .join("");
+
+        listEl.querySelectorAll(".file-cb").forEach((cb) => {
+          cb.addEventListener("change", (e) => {
+            const fid = e.target.dataset.fid;
+            if (e.target.checked) state.selectedFileIds.add(fid);
+            else state.selectedFileIds.delete(fid);
+            e.target.closest(".file-item").classList.toggle("selected", e.target.checked);
+            updateSelectedCount();
+          });
+        });
+
+        listEl.querySelectorAll(".inspect-file-btn").forEach((btn) => {
+          btn.addEventListener("click", () => openProfileModal(btn.dataset.fid));
+        });
+
+        updateSelectedCount();
+      }
+
+      async function loadFiles(forceRefresh = false) {
+        const data = await apiJson(forceRefresh ? "/api/files/refresh" : "/api/files", {
+          method: forceRefresh ? "POST" : "GET",
+        });
+        state.files = data.files || [];
+        const validIds = new Set(state.files.map((f) => f.file_id));
+        for (const id of Array.from(state.selectedFileIds)) {
+          if (!validIds.has(id)) state.selectedFileIds.delete(id);
+        }
+        $("folderChips").innerHTML = (data.folders || [])
+          .map((p) => `<span class="folder-chip" title="${escapeHtml(p)}">${escapeHtml(p)}</span>`)
+          .join("");
+        renderFiles();
+      }
+
+      async function openProfileModal(fileId) {
+        $("profileModalTitle").textContent = "Loading profile...";
+        $("profileModalBody").innerHTML = `<div class="empty-hint">Profiling locally...</div>`;
+        $("profileModal").classList.add("open");
+        try {
+          const p = await apiJson(`/api/files/${encodeURIComponent(fileId)}/profile`);
+          $("profileModalTitle").textContent = `${p.filename} (${p.sheet_name})`;
+          const warnHtml = (p.profile_warnings || [])
+            .map((w) => `<div class="alert alert-warning">${escapeHtml(w)}</div>`)
+            .join("");
+          const colRows = (p.columns || [])
+            .map(
+              (c) => `
+                <tr>
+                  <td><strong>${escapeHtml(c.name)}</strong></td>
+                  <td>${escapeHtml(c.inferred_type)}</td>
+                  <td>${c.null_pct}%</td>
+                  <td>${c.unique_count}</td>
+                  <td>${escapeHtml((c.format_notes || []).join("; "))}</td>
+                </tr>`
+            )
+            .join("");
+          $("profileModalBody").innerHTML = `
+            <div class="diag-badges">
+              <span class="badge">Rows: ${p.row_count}</span>
+              <span class="badge">Columns: ${p.column_count}</span>
+              <span class="badge">Header Row: ${p.detected_header_row + 1}</span>
+              <span class="badge">Sheets: ${escapeHtml((p.all_sheets || []).join(", "))}</span>
+            </div>
+            ${warnHtml}
+            <div class="table-wrap" style="max-height:340px;">
+              <table>
+                <thead><tr><th>Column</th><th>Type</th><th>Nulls</th><th>Unique</th><th>Notes</th></tr></thead>
+                <tbody>${colRows}</tbody>
+              </table>
+            </div>
+          `;
+        } catch (err) {
+          $("profileModalBody").innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      // ---- Right Inspector Rendering ----
+      function setActiveTab(tabName) {
+        document.querySelectorAll(".tab-btn").forEach((b) =>
+          b.classList.toggle("active", b.dataset.tab === tabName)
+        );
+        document.querySelectorAll(".tab-panel").forEach((p) =>
+          p.classList.toggle("active", p.id === `tab-${tabName}`)
+        );
+        $("copyScriptBtn").style.display =
+          tabName === "script" && state.activePreview ? "inline-block" : "none";
+      }
+
+      function renderInspector(preview) {
+        state.activePreview = preview;
+        if (!preview) return;
+
+        // 1. Preview Tab
+        $("previewEmpty").style.display = "none";
+        const cols = preview.preview_columns || [];
+        const rows = preview.preview_rows || [];
+        const summaries = (preview.diagnostics && preview.diagnostics.column_summaries) || [];
+
+        $("previewColChips").innerHTML = summaries
+          .map(
+            (c) => `
+              <span class="col-chip" title="Unique: ${c.unique_count}">
+                <strong>${escapeHtml(c.name)}</strong>
+                · ${escapeHtml(c.dtype)}
+                · ${c.null_pct}% null
+                ${c.is_text_preserved ? ' · <span style="color:#2563eb;font-weight:600;">TEXT</span>' : ""}
+              </span>`
+          )
+          .join("");
+
+        const wrap = $("previewTableWrap");
+        wrap.style.display = "block";
+        const thead = `<tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr>`;
+        const tbody = rows
+          .map(
+            (r) =>
+              `<tr>${cols
+                .map((c) => {
+                  const v = r[c];
+                  if (v === null || v === undefined || v === "") {
+                    return `<td class="null-cell">null</td>`;
+                  }
+                  return `<td title="${escapeHtml(v)}">${escapeHtml(v)}</td>`;
+                })
+                .join("")}</tr>`
+          )
+          .join("");
+        wrap.innerHTML = `<table><thead>${thead}</thead><tbody>${tbody || `<tr><td colspan="${Math.max(1, cols.length)}" class="null-cell">0 output rows</td></tr>`}</tbody></table>`;
+
+        // 2. Diagnostics Tab
+        const d = preview.diagnostics || {};
+        $("diagEmpty").style.display = "none";
+        const diagEl = $("diagContent");
+        diagEl.style.display = "flex";
+
+        const totalsEntries = Object.entries(d.numeric_totals || {});
+        const totalsHtml = totalsEntries.length
+          ? `<div class="card"><div class="card-title" style="margin-bottom:6px;">Numeric Column Totals</div>
+              <table><thead><tr><th>Column</th><th>Sum</th></tr></thead><tbody>
+              ${totalsEntries.map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${Number(v).toLocaleString()}</td></tr>`).join("")}
+              </tbody></table></div>`
+          : "";
+
+        const warningsHtml = (d.warnings || []).length
+          ? (d.warnings || [])
+              .map(
+                (w) => `
+                  <div class="alert alert-${w.severity === "error" ? "error" : w.severity === "warning" ? "warning" : ""}">
+                    <div class="alert-title">${escapeHtml(w.title)} (${escapeHtml(w.code)})</div>
+                    <div>${escapeHtml(w.message)}</div>
+                  </div>`
+              )
+              .join("")
+          : `<div class="alert alert-success"><div class="alert-title">All deterministic checks passed</div><div>No row expansion, join drops, or AST anomalies detected.</div></div>`;
+
+        diagEl.innerHTML = `
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Primary Input Rows</div><div class="kpi-val">${d.primary_input_rows ?? "—"}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Output Rows</div><div class="kpi-val">${d.output_rows ?? 0}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Join Match Rate</div><div class="kpi-val">${d.join_match_rate !== null && d.join_match_rate !== undefined ? d.join_match_rate + "%" : "N/A"}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Sandbox Time / Attempts</div><div class="kpi-val">${d.execution_ms ?? 0} ms · ${d.attempt_count ?? 1}/3</div></div>
+          </div>
+          ${warningsHtml}
+          ${totalsHtml}
+        `;
+
+        // 3. Script Tab
+        $("scriptEmpty").style.display = "none";
+        const codeEl = $("scriptCode");
+        codeEl.style.display = "block";
+        codeEl.textContent = preview.transform_code || "";
+        if (document.querySelector('.tab-btn[data-tab="script"]').classList.contains("active")) {
+          $("copyScriptBtn").style.display = "inline-block";
+        }
+      }
+
+      // ---- Center Chat Rendering ----
+      function scrollChatBottom() {
+        const el = $("chatTimeline");
+        el.scrollTop = el.scrollHeight;
+      }
+
+      function appendUserBubble(text, fileNames = []) {
+        const welcome = $("welcomeCard");
+        if (welcome) welcome.style.display = "none";
+        const div = document.createElement("div");
+        div.className = "msg-user";
+        div.innerHTML = `<div>${escapeHtml(text)}</div>` + (fileNames.length
+          ? `<div class="msg-user-files">${fileNames.map((n) => `<span class="msg-user-file-tag">${escapeHtml(n)}</span>`).join("")}</div>`
+          : "");
+        $("chatTimeline").appendChild(div);
+        scrollChatBottom();
+      }
+
+      function createProgressCard() {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-title">Running Pipeline</span>
+            <span class="badge badge-primary progress-status">In Progress</span>
+          </div>
+          <ul class="stepper-list"></ul>
+        `;
+        $("chatTimeline").appendChild(card);
+        scrollChatBottom();
+        return {
+          addStep(stage, message) {
+            const list = card.querySelector(".stepper-list");
+            list.querySelectorAll(".step-dot").forEach((d) => d.classList.add("done"));
+            const li = document.createElement("li");
+            li.className = "stepper-item";
+            li.innerHTML = `<span class="step-dot"></span><span><strong>${escapeHtml(stage)}</strong>: ${escapeHtml(message)}</span>`;
+            list.appendChild(li);
+            scrollChatBottom();
+          },
+          finish(label, ok = true) {
+            card.querySelectorAll(".step-dot").forEach((d) => d.classList.add(ok ? "done" : "err"));
+            const badge = card.querySelector(".progress-status");
+            badge.textContent = label;
+            badge.className = `badge ${ok ? "badge-success" : "badge-danger"}`;
+          },
+        };
+      }
+
+      function appendClarificationCard(runId, clarification) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const optsHtml = (clarification.options || [])
+          .map(
+            (o) => `<button type="button" class="clarify-opt-btn" data-val="${escapeHtml(o.value)}">${escapeHtml(o.label)}</button>`
+          )
+          .join("");
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-title">Clarification Needed</span>
+            <span class="badge badge-warn">Paused</span>
+          </div>
+          <div><strong>${escapeHtml(clarification.question)}</strong></div>
+          <div style="font-size:12px;color:var(--text-subtle);margin-top:4px;">${escapeHtml(clarification.reason || "")}</div>
+          ${optsHtml ? `<div class="clarify-options">${optsHtml}</div>` : ""}
+          <div class="inline-row" style="margin-top:8px;">
+            <input type="text" class="clarify-input" placeholder="Or type your answer..." />
+            <button type="button" class="btn-primary clarify-send-btn">Resume Run</button>
+          </div>
+        `;
+        $("chatTimeline").appendChild(card);
+        scrollChatBottom();
+
+        const submitAnswer = (ans) => {
+          const trimmed = String(ans || "").trim();
+          if (!trimmed || state.busy) return;
+          card.querySelectorAll("button, input").forEach((el) => (el.disabled = true));
+          resumeClarification(runId, trimmed);
+        };
+
+        card.querySelectorAll(".clarify-opt-btn").forEach((btn) =>
+          btn.addEventListener("click", () => submitAnswer(btn.dataset.val))
+        );
+        card.querySelector(".clarify-send-btn").addEventListener("click", () => {
+          submitAnswer(card.querySelector(".clarify-input").value);
+        });
+      }
+
+      function appendApprovalCard(run, preview, routeMode) {
+        const d = preview.diagnostics || {};
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const sourcesHtml = (preview.staged_inputs || [])
+          .map(
+            (inp) => `
+              <div class="source-row">
+                <span><strong>${escapeHtml(inp.filename)}</strong> (${escapeHtml(inp.sheet_name || "CSV")})</span>
+                <span style="color:var(--text-subtle);">${escapeHtml(formatIsoShort(inp.modified_at_utc))}</span>
+              </div>`
+          )
+          .join("");
+
+        const rowBadgeClass = d.row_expansion_detected ? "badge-danger" : "badge-success";
+        const warningsHtml = (d.warnings || [])
+          .map(
+            (w) => `
+              <div class="alert alert-${w.severity === "error" ? "error" : w.severity === "warning" ? "warning" : ""}">
+                <div class="alert-title">${escapeHtml(w.title)}</div>
+                <div>${escapeHtml(w.message)}</div>
+              </div>`
+          )
+          .join("");
+
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-title">Ready for Approval</span>
+            <span class="badge badge-primary">${escapeHtml(routeMode || preview.route_mode)}</span>
+          </div>
+          <div>${escapeHtml(preview.plan_summary)}</div>
+          <div class="source-list">${sourcesHtml}</div>
+          <div class="diag-badges">
+            <span class="badge">Input rows: ${d.primary_input_rows ?? "—"}</span>
+            <span class="badge ${rowBadgeClass}">Output rows: ${d.output_rows ?? 0}</span>
+            <span class="badge">Columns: ${d.output_columns ?? 0}</span>
+            ${d.join_match_rate !== null && d.join_match_rate !== undefined ? `<span class="badge ${d.join_match_rate < 80 ? "badge-warn" : "badge-success"}">Match rate: ${d.join_match_rate}%</span>` : ""}
+          </div>
+          ${warningsHtml}
+          <div class="card-actions">
+            <button type="button" class="btn-success approve-export-btn">Approve &amp; Export Excel</button>
+            <button type="button" class="request-changes-btn">Request Changes</button>
+          </div>
+          <div class="export-status-slot"></div>
+        `;
+        $("chatTimeline").appendChild(card);
+        scrollChatBottom();
+
+        const approveBtn = card.querySelector(".approve-export-btn");
+        const refineBtn = card.querySelector(".request-changes-btn");
+        const statusSlot = card.querySelector(".export-status-slot");
+
+        approveBtn.addEventListener("click", async () => {
+          approveBtn.disabled = true;
+          approveBtn.textContent = "Verifying Hashes & Exporting...";
+          try {
+            const res = await apiJson(
+              `/api/previews/${encodeURIComponent(preview.preview_id)}/export`,
+              { method: "POST", body: JSON.stringify({}) }
+            );
+            state.lastExport = res;
+            $("openFolderBtn").disabled = false;
+            $("openExcelBtn").disabled = false;
+            $("activeRunBadge").textContent = "Exported";
+            approveBtn.textContent = "Exported";
+            statusSlot.innerHTML = `
+              <div class="alert alert-success">
+                <div class="alert-title">Exported Successfully</div>
+                <div style="word-break:break-all;margin-bottom:6px;">${escapeHtml(res.export_dir)}</div>
+                <div style="font-size:11.5px;">Bundle includes <code>output.xlsx</code>, <code>transform.py</code>, and <code>audit.json</code> (${res.audit.formula_cells_protected} formula cells protected).</div>
+                <div class="card-actions" style="margin-top:8px;">
+                  <button type="button" class="btn-xs open-exp-folder">Open Folder</button>
+                  <button type="button" class="btn-xs open-exp-xlsx">Open Excel</button>
+                </div>
+              </div>
+            `;
+            statusSlot.querySelector(".open-exp-folder").addEventListener("click", () => openPath(res.export_dir));
+            statusSlot.querySelector(".open-exp-xlsx").addEventListener("click", () => openPath(res.output_xlsx_path));
+          } catch (err) {
+            approveBtn.disabled = false;
+            approveBtn.textContent = "Approve & Export Excel";
+            if (err.status === 409) {
+              statusSlot.innerHTML = `
+                <div class="alert alert-error">
+                  <div class="alert-title">Export Refused — Source File Changed</div>
+                  <div>${escapeHtml(err.message)}</div>
+                  <div class="card-actions" style="margin-top:8px;">
+                    <button type="button" class="btn-primary btn-xs rerun-fresh-btn">Re-Run Fresh Preview</button>
+                  </div>
+                </div>`;
+              statusSlot.querySelector(".rerun-fresh-btn").addEventListener("click", () => {
+                startNewRun(run.user_prompt);
+              });
+            } else {
+              statusSlot.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+            }
+          }
+          scrollChatBottom();
+        });
+
+        refineBtn.addEventListener("click", () => {
+          state.refineMode = true;
+          $("refineBannerText").textContent = `Refining run ${run.run_id} — describe your change below`;
+          $("refineBanner").classList.add("active");
+          $("sendBtn").textContent = "Refine";
+          $("promptInput").focus();
+        });
+      }
+
+      function appendErrorCard(message) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `<div class="alert alert-error" style="margin-top:0;"><div class="alert-title">Run Failed</div><div style="white-space:pre-wrap;">${escapeHtml(message)}</div></div>`;
+        $("chatTimeline").appendChild(card);
+        scrollChatBottom();
+      }
+
+      function setBusy(isBusy, badgeText) {
+        state.busy = isBusy;
+        $("sendBtn").disabled = isBusy;
+        $("promptInput").disabled = isBusy;
+        if (badgeText) $("activeRunBadge").textContent = badgeText;
+      }
+
+      function parseMaskColumns() {
+        const raw = $("maskColsInput").value.trim();
+        if (!raw) return {};
+        const cols = raw.split(",").map((s) => s.trim()).filter(Boolean);
+        return cols.length ? { "*": cols } : {};
+      }
+
+      function buildSseHandlers(progressCard) {
+        return {
+          progress(evt) {
+            progressCard.addStep(evt.stage, evt.message);
+          },
+          clarification(payload) {
+            progressCard.finish("Clarification Needed", true);
+            state.activeRunId = payload.run.run_id;
+            $("activeRunBadge").textContent = "Awaiting Answer";
+            appendClarificationCard(payload.run.run_id, payload.clarification);
+          },
+          preview_ready(payload) {
+            progressCard.finish("Preview Ready", true);
+            state.activeRunId = payload.run.run_id;
+            $("activeRunBadge").textContent = "Awaiting Approval";
+            renderInspector(payload.preview);
+            appendApprovalCard(payload.run, payload.preview, payload.route_mode);
+          },
+          error(payload) {
+            progressCard.finish("Failed", false);
+            $("activeRunBadge").textContent = "Failed";
+            appendErrorCard(payload.error || "Unknown error");
+          },
+        };
+      }
+
+      async function startNewRun(promptText) {
+        const selectedIds = Array.from(state.selectedFileIds);
+        const selectedNames = state.files
+          .filter((f) => state.selectedFileIds.has(f.file_id))
+          .map((f) => f.filename);
+
+        appendUserBubble(promptText, selectedNames);
+        const progressCard = createProgressCard();
+        setBusy(true, "Running...");
+        try {
+          await consumeSseStream(
+            "/api/runs/stream",
+            {
+              prompt: promptText,
+              selected_file_ids: selectedIds,
+              mask_columns: parseMaskColumns(),
+            },
+            buildSseHandlers(progressCard)
+          );
+        } catch (err) {
+          progressCard.finish("Error", false);
+          appendErrorCard(err.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function resumeClarification(runId, answer) {
+        appendUserBubble(answer);
+        const progressCard = createProgressCard();
+        setBusy(true, "Resuming...");
+        try {
+          await consumeSseStream(
+            `/api/runs/${encodeURIComponent(runId)}/clarify`,
+            { answer },
+            buildSseHandlers(progressCard)
+          );
+        } catch (err) {
+          progressCard.finish("Error", false);
+          appendErrorCard(err.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function runRefinement(runId, refinementText) {
+        appendUserBubble(`Refinement: ${refinementText}`);
+        const progressCard = createProgressCard();
+        setBusy(true, "Refining...");
+        try {
+          await consumeSseStream(
+            `/api/runs/${encodeURIComponent(runId)}/refine`,
+            { prompt: refinementText },
+            buildSseHandlers(progressCard)
+          );
+        } catch (err) {
+          progressCard.finish("Error", false);
+          appendErrorCard(err.message);
+        } finally {
+          state.refineMode = false;
+          $("refineBanner").classList.remove("active");
+          $("sendBtn").textContent = "Run";
+          setBusy(false);
+        }
+      }
+
+      async function openPath(targetPath) {
+        if (!targetPath) return;
+        try {
+          await apiJson("/api/system/open-path", {
+            method: "POST",
+            body: JSON.stringify({ path: targetPath }),
+          });
+        } catch (err) {
+          alert(`Could not open path: ${err.message}`);
+        }
+      }
+
+      // ---- Settings Modal ----
+      function syncProviderUi() {
+        const prov = $("setProvider").value;
+        $("baseUrlGroup").style.display = prov === "openai_compatible" ? "flex" : "none";
+        const hasKey = Boolean(state.apiKeyStatus[prov]) && !state.clearApiKeyFlag;
+        const badge = $("apiKeyBadge");
+        badge.textContent = hasKey ? "Saved in OS Keyring" : "Not configured";
+        badge.className = `badge ${hasKey ? "badge-success" : "badge-warn"}`;
+      }
+
+      function renderFolderEditList() {
+        $("allowlistedEditList").innerHTML = state.editFolders
+          .map(
+            (p, idx) => `
+              <div class="folder-edit-item">
+                <span>${escapeHtml(p)}</span>
+                <button type="button" class="btn-xs btn-danger remove-folder-btn" data-idx="${idx}">Remove</button>
+              </div>`
+          )
+          .join("");
+        $("allowlistedEditList").querySelectorAll(".remove-folder-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.editFolders.splice(Number(btn.dataset.idx), 1);
+            renderFolderEditList();
+          });
+        });
+      }
+
+      async function openSettingsModal() {
+        $("settingsMsg").innerHTML = "";
+        state.clearApiKeyFlag = false;
+        $("setApiKey").value = "";
+        const data = await apiJson("/api/settings");
+        state.settings = data.settings;
+        state.apiKeyStatus = data.api_key_status || {};
+        state.folderPickerSupported = Boolean(data.folder_picker_supported);
+        state.editFolders = [...(data.settings.allowlisted_folders || [])];
+
+        $("setProvider").value = data.settings.llm_provider;
+        $("setModel").value = data.settings.llm_model;
+        $("setBaseUrl").value = data.settings.llm_base_url || "";
+        $("setOutputDir").value = data.settings.output_dir || "";
+        $("setTimeout").value = data.settings.sandbox_timeout_sec || 60;
+        $("browseInputBtn").style.display = state.folderPickerSupported ? "inline-block" : "none";
+        $("browseOutputBtn").style.display = state.folderPickerSupported ? "inline-block" : "none";
+
+        syncProviderUi();
+        renderFolderEditList();
+        $("settingsModal").classList.add("open");
+      }
+
+      async function saveSettingsForm() {
+        $("settingsMsg").innerHTML = "";
+        const payload = {
+          llm_provider: $("setProvider").value,
+          llm_model: $("setModel").value.trim(),
+          llm_base_url: $("setBaseUrl").value.trim() || null,
+          allowlisted_folders: state.editFolders,
+          output_dir: $("setOutputDir").value.trim(),
+          sandbox_timeout_sec: Number($("setTimeout").value) || 60,
+          sandbox_memory_mb: (state.settings && state.settings.sandbox_memory_mb) || 2048,
+          mask_sensitive_default: false,
+          api_key: $("setApiKey").value.trim() || null,
+          clear_api_key: state.clearApiKeyFlag,
+        };
+        try {
+          const data = await apiJson("/api/settings", {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          });
+          state.settings = data.settings;
+          state.apiKeyStatus = data.api_key_status || {};
+          $("settingsModal").classList.remove("open");
+          await loadHealth();
+          await loadFiles(true);
+        } catch (err) {
+          $("settingsMsg").innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      // ---- Event Wiring ----
+      $("refreshFilesBtn").addEventListener("click", () => loadFiles(true));
+      $("fileSearchInput").addEventListener("input", renderFiles);
+      $("openSettingsBtn").addEventListener("click", openSettingsModal);
+      $("modelStatusPill").addEventListener("click", openSettingsModal);
+      $("closeSettingsBtn").addEventListener("click", () => $("settingsModal").classList.remove("open"));
+      $("cancelSettingsBtn").addEventListener("click", () => $("settingsModal").classList.remove("open"));
+      $("closeProfileBtn").addEventListener("click", () => $("profileModal").classList.remove("open"));
+      $("saveSettingsBtn").addEventListener("click", saveSettingsForm);
+      $("setProvider").addEventListener("change", () => {
+        state.clearApiKeyFlag = false;
+        const defaults = {
+          gemini: "gemini-2.5-flash",
+          openai: "gpt-4o-mini",
+          anthropic: "claude-3-5-sonnet-latest",
+          openai_compatible: "gpt-4o-mini",
+        };
+        if (!$("setModel").value.trim() || Object.values(defaults).includes($("setModel").value.trim())) {
+          $("setModel").value = defaults[$("setProvider").value] || "";
+        }
+        syncProviderUi();
+      });
+      $("clearKeyBtn").addEventListener("click", () => {
+        state.clearApiKeyFlag = true;
+        $("setApiKey").value = "";
+        syncProviderUi();
+      });
+      $("addFolderBtn").addEventListener("click", () => {
+        const val = $("newFolderInput").value.trim();
+        if (val && !state.editFolders.includes(val)) {
+          state.editFolders.push(val);
+          $("newFolderInput").value = "";
+          renderFolderEditList();
+        }
+      });
+      $("browseInputBtn").addEventListener("click", async () => {
+        const res = await apiJson("/api/settings/pick-folder", { method: "POST" });
+        if (res.path && !state.editFolders.includes(res.path)) {
+          state.editFolders.push(res.path);
+          renderFolderEditList();
+        }
+      });
+      $("browseOutputBtn").addEventListener("click", async () => {
+        const res = await apiJson("/api/settings/pick-folder", { method: "POST" });
+        if (res.path) $("setOutputDir").value = res.path;
+      });
+
+      document.querySelectorAll(".tab-btn").forEach((btn) =>
+        btn.addEventListener("click", () => setActiveTab(btn.dataset.tab))
+      );
+      $("copyScriptBtn").addEventListener("click", async () => {
+        if (!state.activePreview) return;
+        try {
+          await navigator.clipboard.writeText(state.activePreview.transform_code || "");
+          $("copyScriptBtn").textContent = "Copied!";
+          setTimeout(() => ($("copyScriptBtn").textContent = "Copy Script"), 1500);
+        } catch {}
+      });
+
+      $("openFolderBtn").addEventListener("click", () => state.lastExport && openPath(state.lastExport.export_dir));
+      $("openExcelBtn").addEventListener("click", () => state.lastExport && openPath(state.lastExport.output_xlsx_path));
+
+      $("cancelRefineBtn").addEventListener("click", () => {
+        state.refineMode = false;
+        $("refineBanner").classList.remove("active");
+        $("sendBtn").textContent = "Run";
+      });
+
+      $("newChatBtn").addEventListener("click", () => {
+        if (state.busy) return;
+        state.activeRunId = null;
+        state.activePreview = null;
+        state.refineMode = false;
+        state.lastExport = null;
+        $("refineBanner").classList.remove("active");
+        $("sendBtn").textContent = "Run";
+        $("activeRunBadge").textContent = "Ready";
+        $("openFolderBtn").disabled = true;
+        $("openExcelBtn").disabled = true;
+        const timeline = $("chatTimeline");
+        Array.from(timeline.children).forEach((ch) => {
+          if (ch.id !== "welcomeCard") ch.remove();
+        });
+        $("welcomeCard").style.display = "block";
+        $("previewEmpty").style.display = "block";
+        $("previewColChips").innerHTML = "";
+        $("previewTableWrap").style.display = "none";
+        $("diagEmpty").style.display = "block";
+        $("diagContent").style.display = "none";
+        $("scriptEmpty").style.display = "block";
+        $("scriptCode").style.display = "none";
+      });
+
+      document.querySelectorAll(".starter-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          $("promptInput").value = chip.dataset.prompt;
+          $("promptInput").focus();
+        });
+      });
+
+      function handleSend() {
+        const text = $("promptInput").value.trim();
+        if (!text || state.busy) return;
+        $("promptInput").value = "";
+        if (state.refineMode && state.activeRunId) {
+          runRefinement(state.activeRunId, text);
+        } else {
+          startNewRun(text);
+        }
+      }
+
+      $("sendBtn").addEventListener("click", handleSend);
+      $("promptInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          handleSend();
+        }
+      });
+
+      // Boot
+      Promise.all([loadHealth(), loadFiles(false)]).catch((err) => {
+        console.error("Bootstrap error:", err);
+      });
+    })();
+  </script>
+</body>
+</html>
+

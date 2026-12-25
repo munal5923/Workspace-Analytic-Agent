@@ -1,0 +1,41 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# PyInstaller & Inno Setup build outputs
+build/
+dist/
+release/
+*.spec.bak
+
+# Local runtime state, logs, and staging artifacts
+*.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+staging/
+AnalyticsAgent_Outputs/
+.env
+.env.*
+.coverage
+htmlcov/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+~$*.xlsx
+~$*.xls
+

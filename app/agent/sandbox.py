@@ -68,22 +68,23 @@ _BLOCKED_MODULES = frozenset(
 
 _BLOCKED_BUILTINS = frozenset({"eval", "exec", "compile", "__import__", "breakpoint"})
 
+# Always-blocked filesystem/process methods (never valid pandas DataFrame/Series methods).
 _BLOCKED_ATTR_CALLS = frozenset(
     {
         "system",
         "popen",
-        "remove",
         "unlink",
         "rmdir",
         "removedirs",
-        "rename",
-        "replace",
         "chmod",
         "chown",
         "kill",
         "killpg",
     }
 )
+
+# Methods blocked specifically on `os.*` (not on pandas DataFrames/Series or Python lists).
+_BLOCKED_OS_CALLS = frozenset({"remove", "rename", "replace"})
 
 _FLAGGED_WARNING_CALLS = frozenset({"getattr", "setattr", "delattr", "open", "globals", "locals"})
 
@@ -225,6 +226,14 @@ def inspect_script_ast(code: str) -> AstCheckResult:
                 if attr in _BLOCKED_ATTR_CALLS:
                     blocking.append(
                         f"Disallowed filesystem/process call '.{attr}()' (line {node.lineno})."
+                    )
+                elif (
+                    attr in _BLOCKED_OS_CALLS
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "os"
+                ):
+                    blocking.append(
+                        f"Disallowed filesystem call 'os.{attr}()' (line {node.lineno})."
                     )
                 elif attr in {"write_text", "write_bytes", "to_csv", "to_excel", "to_parquet"}:
                     warnings.append(

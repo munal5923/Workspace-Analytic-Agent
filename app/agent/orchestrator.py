@@ -916,7 +916,14 @@ class AnalyticsOrchestrator:
             raise ValueError("Prompt must not be empty.")
 
         discovery_used = False
-        file_ids = list(selected_file_ids or [])
+        file_ids = list(dict.fromkeys(selected_file_ids or []))
+
+        # Always refresh once if empty or if prompt references a spreadsheet extension,
+        # so newly downloaded files mentioned in chat are picked up automatically.
+        if not self.registry.list_files() or re.search(
+            r"\.(csv|xlsx|xls)\b", cleaned_prompt, re.IGNORECASE
+        ):
+            self.registry.refresh()
 
         if not file_ids:
             discovery_used = True
@@ -925,8 +932,6 @@ class AnalyticsOrchestrator:
                 "discovering",
                 "Searching allowlisted folders for matching spreadsheets...",
             )
-            if not self.registry.list_files():
-                self.registry.refresh()
             matches = self.registry.find_matching_files(cleaned_prompt, limit=5)
             if not matches:
                 raise OrchestratorError(
@@ -934,6 +939,28 @@ class AnalyticsOrchestrator:
                     "Select files in the left sidebar or check Settings."
                 )
             file_ids = [m.file_id for m in matches]
+            await _emit(
+                on_progress,
+                "discovering",
+                "Matched file(s): " + ", ".join(m.filename for m in matches),
+                {"file_ids": file_ids},
+            )
+        else:
+            # Hybrid selection: merge explicitly mentioned filenames from chat with ticked files.
+            mentioned = self.registry.find_explicitly_mentioned_files(cleaned_prompt)
+            added = [m for m in mentioned if m.file_id not in file_ids]
+            if added:
+                discovery_used = True
+                for m in added:
+                    file_ids.append(m.file_id)
+                await _emit(
+                    on_progress,
+                    "discovering",
+                    "Added file(s) mentioned in prompt: "
+                    + ", ".join(m.filename for m in added)
+                    + f" ({len(file_ids)} total).",
+                    {"added_file_ids": [m.file_id for m in added]},
+                )
 
         run = self.state_store.create_run(
             user_prompt=cleaned_prompt,
@@ -1071,6 +1098,23 @@ class AnalyticsOrchestrator:
         run.refinements.append(cleaned)
         run.status = RunStatus.RUNNING
         run.messages.append({"role": "user", "type": "refinement", "content": cleaned})
+
+        # Allow refinements to pull in additional explicitly mentioned files too.
+        if re.search(r"\.(csv|xlsx|xls)\b", cleaned, re.IGNORECASE):
+            self.registry.refresh()
+        mentioned = self.registry.find_explicitly_mentioned_files(cleaned)
+        added = [m for m in mentioned if m.file_id not in run.selected_file_ids]
+        if added:
+            for m in added:
+                run.selected_file_ids.append(m.file_id)
+            await _emit(
+                on_progress,
+                "discovering",
+                "Added file(s) mentioned in refinement: "
+                + ", ".join(m.filename for m in added),
+                {"added_file_ids": [m.file_id for m in added]},
+            )
+
         self.state_store.update_run(run)
         self.state_store.append_event(run.run_id, "refinement_requested", {"prompt": cleaned})
 

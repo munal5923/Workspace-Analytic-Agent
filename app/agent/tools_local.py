@@ -294,8 +294,49 @@ class FileRegistry:
             allow_directory=False,
         )
 
+    def find_explicitly_mentioned_files(self, prompt: str) -> list[FileMetadata]:
+        """Return discovered files explicitly named (filename or stem) in ``prompt``.
+
+        Used for hybrid selection: when a user ticks files in the sidebar AND
+        also names another file in chat (e.g. ``"SCM Staging Area - Hefa list.csv"``),
+        only explicitly referenced files are added—never unrelated fuzzy guesses.
+        """
+        norm_prompt = re.sub(r"\s+", " ", prompt.strip().lower())
+        if not norm_prompt:
+            return []
+
+        quoted_phrases = [
+            re.sub(r"\s+", " ", q.strip().lower())
+            for q in re.findall(r'["\']([^"\']{3,200})["\']', prompt)
+            if q.strip()
+        ]
+
+        matched: list[FileMetadata] = []
+        for meta in self.list_files():
+            norm_name = re.sub(r"\s+", " ", meta.filename.strip().lower())
+            norm_stem = re.sub(r"\s+", " ", Path(meta.filename).stem.strip().lower())
+
+            if norm_name in norm_prompt:
+                matched.append(meta)
+                continue
+
+            if any(q == norm_name or q == norm_stem for q in quoted_phrases):
+                matched.append(meta)
+                continue
+
+            if len(norm_stem) >= 4:
+                pattern = r"(?<![a-z0-9])" + re.escape(norm_stem) + r"(?![a-z0-9])"
+                if re.search(pattern, norm_prompt):
+                    matched.append(meta)
+
+        return matched
+
     def find_matching_files(self, query: str, limit: int = 10) -> list[FileMetadata]:
         """Rank discovered files matching a natural-language query."""
+        explicit = self.find_explicitly_mentioned_files(query)
+        if explicit:
+            return explicit[:limit]
+
         tokens = [
             tok
             for tok in re.findall(r"[a-z0-9]+", query.lower())

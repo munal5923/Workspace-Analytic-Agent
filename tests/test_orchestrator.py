@@ -226,7 +226,7 @@ def transform(inputs):
     assert analyst_calls == 0
     assert critic_calls == 0
     assert coder_attempts == [1, 2, 3]
-    assert outcome.status == RunStatus.AWAITING_APPROVAL
+    assert outcome.status == RunStatus.AWAITING_APPROVAL, outcome.error
     assert outcome.route_decision is not None
     assert outcome.route_decision.mode == RouteMode.FAST_PATH
     assert outcome.preview is not None
@@ -496,7 +496,7 @@ def transform(inputs):
         "Merge sales and depts on emp_id",
         selected_file_ids=[sales_id, depts_id],
     )
-    assert outcome.status == RunStatus.AWAITING_APPROVAL
+    assert outcome.status == RunStatus.AWAITING_APPROVAL, outcome.error
     assert critic_calls == 1
     assert coder_calls == 2
     assert outcome.preview is not None
@@ -513,4 +513,111 @@ def transform(inputs):
     assert refined.preview is not None
     assert refined.preview.diagnostics.output_rows == 2
     assert refined.run.refinements == ["Filter to amount >= 200"]
+
+
+async def test_hybrid_selection_adds_explicitly_mentioned_file_from_prompt(
+    tmp_path: Path,
+) -> None:
+    downloads = tmp_path / "Downloads"
+    staging = tmp_path / "staging"
+    downloads.mkdir()
+
+    (downloads / "board_fac.csv").write_text(
+        "id,board_name\n101,Central Clinic\n102,North Health\n", encoding="utf-8"
+    )
+    (downloads / "hefa_hfc_fac.csv").write_text(
+        "hefa_id,hfc_name\n101,Central Clinic HFC\n102,North Health HFC\n",
+        encoding="utf-8",
+    )
+    (downloads / "SCM Staging Area - Hefa list.csv").write_text(
+        "hefa_id,scm_name\n101,Central Clinic SCM\n102,North Health SCM\n",
+        encoding="utf-8",
+    )
+    # Unrelated 4th file must NOT be pulled in.
+    (downloads / "unrelated_budget.csv").write_text("x,y\n1,2\n", encoding="utf-8")
+
+    registry = FileRegistry([downloads])
+    by_name = {m.filename: m.file_id for m in registry.refresh()}
+    board_id = by_name["board_fac.csv"]
+    hfc_id = by_name["hefa_hfc_fac.csv"]
+    scm_id = by_name["SCM Staging Area - Hefa list.csv"]
+
+    state_store = StateStore(db_path=tmp_path / "state.db")
+    settings = AppSettings(
+        allowlisted_folders=[str(downloads)], output_dir=str(tmp_path / "out")
+    )
+    secret_store = SecretStore(backend=InMemoryKeyringBackend())
+
+    def fake_analyst(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return _structured_response(
+            info,
+            {
+                "action": "plan",
+                "plan": {
+                    "summary": "Inner merge all 3 facility files on id/hefa_id.",
+                    "selected_file_ids": [board_id, hfc_id, scm_id],
+                    "primary_file_id": board_id,
+                    "join_keys": ["id", "hefa_id"],
+                    "steps": [{"step_number": 1, "description": "Inner join 3 files"}],
+                    "assumptions": [],
+                },
+            },
+        )
+
+    def fake_coder(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        code = f"""
+import pandas as pd
+def transform(inputs):
+    assert len(inputs) == 3, f"Expected 3 staged inputs, got {{len(inputs)}}"
+    a = pd.read_csv(inputs["{board_id}"]["path"], dtype=str).rename(columns={{"id": "uid"}})
+    b = pd.read_csv(inputs["{hfc_id}"]["path"], dtype=str).rename(columns={{"hefa_id": "uid"}})
+    c = pd.read_csv(inputs["{scm_id}"]["path"], dtype=str).rename(columns={{"hefa_id": "uid"}})
+    return a.merge(b, on="uid", how="inner").merge(c, on="uid", how="inner")
+"""
+        return _structured_response(
+            info,
+            {
+                "plan_summary": "Inner merged board_fac, hefa_hfc_fac, and SCM Staging Area - Hefa list.",
+                "primary_file_id": board_id,
+                "python_code": code,
+            },
+        )
+
+    def unused_critic(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("Clean 3-file merge should not trigger critic")
+
+    orchestrator = AnalyticsOrchestrator(
+        registry=registry,
+        state_store=state_store,
+        settings=settings,
+        secret_store=secret_store,
+        staging_root=staging,
+        analyst_model=FunctionModel(fake_analyst),
+        coder_model=FunctionModel(fake_coder),
+        critic_model=FunctionModel(unused_critic),
+    )
+
+    events: list[ProgressEvent] = []
+    outcome = await orchestrator.start_run(
+        'Based on my selected files and this "SCM Staging Area - Hefa list.csv" '
+        "extract the facility names using an inner merge on id/hefa_id.",
+        selected_file_ids=[board_id, hfc_id],
+        on_progress=events.append,
+    )
+
+    assert outcome.status == RunStatus.AWAITING_APPROVAL, outcome.error
+    assert outcome.preview is not None
+    staged_names = [s.filename for s in outcome.preview.staged_inputs]
+    assert staged_names == [
+        "board_fac.csv",
+        "hefa_hfc_fac.csv",
+        "SCM Staging Area - Hefa list.csv",
+    ]
+    assert "unrelated_budget.csv" not in staged_names
+    assert outcome.preview.diagnostics.output_rows == 2
+    assert any(
+        e.stage == "discovering" and "SCM Staging Area - Hefa list.csv" in e.message
+        for e in events
+    )
+
 

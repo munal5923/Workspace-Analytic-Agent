@@ -31,6 +31,9 @@ AnalyticsAgent_Outputs/
 .coverage
 htmlcov/
 
+# Local planning docs
+IMPLEMENTATION_PLAN.md
+
 # OS & editor files
 .DS_Store
 Thumbs.db
@@ -38,5 +41,3 @@ Thumbs.db
 .idea/
 ~$*.xlsx
 ~$*.xls
-
-IMPLEMENTATION_PLAN.md

@@ -67,6 +67,16 @@ _COMPLEX_PROMPT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_EXTRA_FILE_CUE_RE = re.compile(
+    r"\b(and this|also include|also add|along with|plus the|together with|"
+    r"another file|other file|third file|extra file|from downloads|in downloads|"
+    r"the latest|the staging|matching file|all files)\b",
+    re.IGNORECASE,
+)
+
+_FILE_EXT_MENTION_RE = re.compile(r"\b[\w\- .]+\.(?:csv|xlsx|xls)\b", re.IGNORECASE)
+_MAX_CATALOG_FILES_FOR_LLM = 60
+
 _DIRTY_FORMAT_TRIGGERS = (
     "leading/trailing whitespace",
     "mixed case variants",
@@ -124,6 +134,30 @@ class ExplorerDeps:
     explorer: StagedExplorer
     tool_calls_used: int = 0
     max_tool_calls: int = MAX_ANALYST_TOOL_CALLS
+
+
+class FileSelectionDecision(BaseModel):
+    """Structured output of the Contextual LLM File Resolver (metadata-only)."""
+
+    action: Literal["select", "clarify"]
+    additional_file_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Opaque file_ids from available_allowlisted_files to add/select. "
+            "Leave empty if the already-selected files are sufficient."
+        ),
+    )
+    clarification: ClarificationRequest | None = None
+    reasoning: str = Field(
+        default="",
+        description="Brief reason for the chosen files or why clarification is needed.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_selection(self) -> "FileSelectionDecision":
+        if self.action == "clarify" and self.clarification is None:
+            raise ValueError("clarification must be provided when action='clarify'")
+        return self
 
 
 class AnalystDecision(BaseModel):
@@ -275,6 +309,27 @@ def choose_route_mode(
     )
 
 
+_FILE_RESOLVER_INSTRUCTIONS = """\
+You are the Contextual File Resolver for Workplace Analytics Agent.
+Your job is to resolve which allowlisted spreadsheet file(s) the user wants to include,
+handling typos, abbreviations, and natural-language descriptions intelligently.
+
+STRICT RULES:
+1. You ONLY see filenames, sheet names, and timestamps from allowlisted folders (zero row data).
+2. You may ONLY return `file_id` values that appear verbatim in `available_allowlisted_files`.
+   Never invent file IDs or paths.
+3. If the user's prompt references an unselected file (even with a spelling typo like
+   "SCM Stagin Area - Hefa list.csv" matching "SCM Staging Area - Hefa list.csv") and
+   there is ONE clear match, return `action="select"` with that `file_id` in
+   `additional_file_ids`.
+4. If the user's prompt does NOT refer to any additional unselected files beyond
+   `already_selected_file_ids`, return `action="select"` with `additional_file_ids=[]`.
+5. If there are multiple plausible versions/candidates and choosing the wrong one would be
+   risky (e.g. "Hefa list v1.csv" vs "Hefa list v2.csv"), DO NOT guess silently—return
+   `action="clarify"` with a concise ClarificationRequest listing the candidate filenames
+   as clickable options (with each option's `value` set to the exact filename or `file_id`).
+"""
+
 _ANALYST_INSTRUCTIONS = """\
 You are the Analyst & Explorer Agent for Workplace Analytics Agent.
 Your job is to understand messy spreadsheets accurately BEFORE code is written.
@@ -335,6 +390,15 @@ and the sample output rows.
   or unmatched rows were expected), return action="accept_with_warnings" with a clear
   `user_warning_note` for the Approval Card.
 """
+
+
+def _build_file_resolver_agent(model: Model) -> Agent[None, FileSelectionDecision]:
+    return Agent(
+        model=model,
+        output_type=FileSelectionDecision,
+        instructions=_FILE_RESOLVER_INSTRUCTIONS,
+        name="file_resolver_agent",
+    )
 
 
 def _build_analyst_agent(model: Model) -> Agent[ExplorerDeps, AnalystDecision]:
@@ -459,6 +523,7 @@ class AnalyticsOrchestrator:
         settings: AppSettings,
         secret_store: SecretStore,
         staging_root: Path | None = None,
+        file_resolver_model: Model | None = None,
         analyst_model: Model | None = None,
         coder_model: Model | None = None,
         critic_model: Model | None = None,
@@ -468,6 +533,7 @@ class AnalyticsOrchestrator:
         self.settings = settings
         self.secret_store = secret_store
         self._staging_root = staging_root
+        self._file_resolver_model_override = file_resolver_model
         self._analyst_model_override = analyst_model
         self._coder_model_override = coder_model
         self._critic_model_override = critic_model
@@ -496,6 +562,98 @@ class AnalyticsOrchestrator:
             self._coder_model_override or default_model,
             self._critic_model_override or default_model,
         )
+
+    def _resolve_file_resolver_model(self) -> Model:
+        if self._file_resolver_model_override is not None:
+            return self._file_resolver_model_override
+        if self._analyst_model_override is not None:
+            return self._analyst_model_override
+        return build_pydantic_ai_model(self.settings, self.secret_store)
+
+    def _needs_contextual_file_resolution(
+        self,
+        prompt: str,
+        current_file_ids: Sequence[str],
+        all_files: Sequence[Any],
+        *,
+        added_exact_count: int = 0,
+    ) -> bool:
+        """Return True only when contextual LLM file resolution adds value."""
+        selected_set = set(current_file_ids)
+        unselected = [f for f in all_files if f.file_id not in selected_set]
+        if not unselected:
+            return False
+
+        # No files selected at all (and exact match found nothing) -> ask LLM to match from catalog.
+        if not selected_set:
+            return True
+
+        # Check for quoted phrases or filename extensions not already matched by selected files.
+        selected_names = {
+            re.sub(r"\s+", " ", f.filename.strip().lower())
+            for f in all_files
+            if f.file_id in selected_set
+        }
+        selected_stems = {
+            re.sub(r"\s+", " ", Path(f.filename).stem.strip().lower())
+            for f in all_files
+            if f.file_id in selected_set
+        }
+
+        for quoted in re.findall(r'["\']([^"\']{3,200})["\']', prompt):
+            norm_q = re.sub(r"\s+", " ", quoted.strip().lower())
+            if norm_q not in selected_names and norm_q not in selected_stems:
+                return True
+
+        for ext_hit in _FILE_EXT_MENTION_RE.findall(prompt):
+            norm_hit = re.sub(r"\s+", " ", ext_hit.strip().lower())
+            if not any(norm_hit.endswith(name) or name in norm_hit for name in selected_names):
+                return True
+
+        # Check for natural-language extra-file references only when no exact file was already resolved.
+        if added_exact_count == 0 and _EXTRA_FILE_CUE_RE.search(prompt):
+            return True
+
+        return False
+
+    async def _run_contextual_file_resolver(
+        self,
+        *,
+        prompt: str,
+        current_file_ids: Sequence[str],
+        all_files: Sequence[Any],
+        clarifications: Sequence[dict[str, str]] = (),
+    ) -> FileSelectionDecision:
+        """Ask the File Resolver Agent to resolve typos/contextual file references."""
+        catalog = [
+            {
+                "file_id": f.file_id,
+                "filename": f.filename,
+                "folder": f.folder_label,
+                "sheets": f.sheet_names[:10],
+                "modified_at_utc": f.modified_at_utc,
+            }
+            for f in all_files[:_MAX_CATALOG_FILES_FOR_LLM]
+        ]
+        payload = {
+            "already_selected_file_ids": list(current_file_ids),
+            "available_allowlisted_files": catalog,
+        }
+        parts = [f"USER PROMPT:\n{prompt}"]
+        if clarifications:
+            clar_lines = [
+                f"- Q: {c.get('question', '')}\n  A: {c.get('answer', '')}"
+                for c in clarifications
+            ]
+            parts.append("USER CLARIFICATIONS:\n" + "\n".join(clar_lines))
+        parts.append(
+            "ALLOWLISTED FILE CATALOG (metadata only, zero row data):\n"
+            + json.dumps(payload, indent=2)
+        )
+
+        resolver_agent = _build_file_resolver_agent(self._resolve_file_resolver_model())
+        res = await resolver_agent.run("\n\n".join(parts))
+        return res.output
 
     def _build_coder_prompt(
         self,
@@ -918,49 +1076,101 @@ class AnalyticsOrchestrator:
         discovery_used = False
         file_ids = list(dict.fromkeys(selected_file_ids or []))
 
-        # Always refresh once if empty or if prompt references a spreadsheet extension,
-        # so newly downloaded files mentioned in chat are picked up automatically.
-        if not self.registry.list_files() or re.search(
-            r"\.(csv|xlsx|xls)\b", cleaned_prompt, re.IGNORECASE
+        # Refresh registry when empty or when prompt references files/quotes/extensions.
+        if (
+            not self.registry.list_files()
+            or re.search(r"\.(csv|xlsx|xls)\b", cleaned_prompt, re.IGNORECASE)
+            or '"' in cleaned_prompt
+            or "'" in cleaned_prompt
         ):
             self.registry.refresh()
 
-        if not file_ids:
+        all_files = self.registry.list_files()
+        valid_ids = {f.file_id for f in all_files}
+
+        # Step 1: Deterministic exact filename / stem matches (0 ms, zero LLM cost).
+        explicit_matches = self.registry.find_explicitly_mentioned_files(cleaned_prompt)
+        added_exact = [m for m in explicit_matches if m.file_id not in file_ids]
+        if added_exact:
+            discovery_used = True
+            for m in added_exact:
+                file_ids.append(m.file_id)
+            await _emit(
+                on_progress,
+                "discovering",
+                "Added file(s) mentioned in prompt: "
+                + ", ".join(m.filename for m in added_exact)
+                + f" ({len(file_ids)} total).",
+                {"added_file_ids": [m.file_id for m in added_exact]},
+            )
+
+        # Step 2: Contextual LLM File Resolver (only when typos / natural-language refs / empty selection).
+        if self._needs_contextual_file_resolution(
+            cleaned_prompt,
+            file_ids,
+            all_files,
+            added_exact_count=len(added_exact),
+        ):
             discovery_used = True
             await _emit(
                 on_progress,
                 "discovering",
-                "Searching allowlisted folders for matching spreadsheets...",
+                "Resolving referenced file(s) from allowlisted folder catalog...",
             )
-            matches = self.registry.find_matching_files(cleaned_prompt, limit=5)
-            if not matches:
-                raise OrchestratorError(
-                    "No matching CSV or Excel files found in your allowlisted folders. "
-                    "Select files in the left sidebar or check Settings."
+            file_decision = await self._run_contextual_file_resolver(
+                prompt=cleaned_prompt,
+                current_file_ids=file_ids,
+                all_files=all_files,
+            )
+
+            if file_decision.action == "clarify" and file_decision.clarification is not None:
+                run = self.state_store.create_run(
+                    user_prompt=cleaned_prompt,
+                    selected_file_ids=file_ids,
+                    mask_columns=mask_columns,
+                    route_mode=RouteMode.FULL_MULTI_STEP,
                 )
-            file_ids = [m.file_id for m in matches]
-            await _emit(
-                on_progress,
-                "discovering",
-                "Matched file(s): " + ", ".join(m.filename for m in matches),
-                {"file_ids": file_ids},
-            )
-        else:
-            # Hybrid selection: merge explicitly mentioned filenames from chat with ticked files.
-            mentioned = self.registry.find_explicitly_mentioned_files(cleaned_prompt)
-            added = [m for m in mentioned if m.file_id not in file_ids]
-            if added:
-                discovery_used = True
-                for m in added:
-                    file_ids.append(m.file_id)
+                paused_run = self.state_store.pause_for_clarification(
+                    run.run_id, file_decision.clarification
+                )
+                await _emit(
+                    on_progress,
+                    "awaiting_clarification",
+                    file_decision.clarification.question,
+                    file_decision.clarification.model_dump(mode="json"),
+                )
+                return OrchestratorOutcome(
+                    run=paused_run,
+                    status=RunStatus.AWAITING_CLARIFICATION,
+                    route_decision=RouteDecision(
+                        mode=RouteMode.FULL_MULTI_STEP,
+                        reasons=["ambiguous file reference requires user confirmation"],
+                    ),
+                    clarification=file_decision.clarification,
+                )
+
+            added_llm: list[str] = []
+            for fid in file_decision.additional_file_ids:
+                if fid in valid_ids and fid not in file_ids:
+                    file_ids.append(fid)
+                    added_llm.append(fid)
+
+            if added_llm:
+                names = [self.registry.get_metadata(fid).filename for fid in added_llm]
                 await _emit(
                     on_progress,
                     "discovering",
-                    "Added file(s) mentioned in prompt: "
-                    + ", ".join(m.filename for m in added)
+                    "Contextually matched file(s): "
+                    + ", ".join(names)
                     + f" ({len(file_ids)} total).",
-                    {"added_file_ids": [m.file_id for m in added]},
+                    {"added_file_ids": added_llm, "reasoning": file_decision.reasoning},
                 )
+
+        if not file_ids:
+            raise OrchestratorError(
+                "No matching CSV or Excel files found in your allowlisted folders. "
+                "Select files in the left sidebar or check Settings."
+            )
 
         run = self.state_store.create_run(
             user_prompt=cleaned_prompt,
@@ -1041,6 +1251,49 @@ class AnalyticsOrchestrator:
         staging_dir = self._get_staging_dir(run.run_id)
 
         try:
+            # If the user answered a file-selection clarification (by file_id or filename),
+            # include the confirmed file(s) before staging.
+            all_files = self.registry.list_files() or self.registry.refresh()
+            valid_ids = {f.file_id for f in all_files}
+            ans_stripped = answer.strip()
+            newly_added: list[str] = []
+
+            if ans_stripped in valid_ids and ans_stripped not in run.selected_file_ids:
+                run.selected_file_ids.append(ans_stripped)
+                newly_added.append(ans_stripped)
+            else:
+                for match in self.registry.find_explicitly_mentioned_files(ans_stripped):
+                    if match.file_id not in run.selected_file_ids:
+                        run.selected_file_ids.append(match.file_id)
+                        newly_added.append(match.file_id)
+
+            if not run.selected_file_ids:
+                decision = await self._run_contextual_file_resolver(
+                    prompt=run.user_prompt,
+                    current_file_ids=run.selected_file_ids,
+                    all_files=all_files,
+                    clarifications=run.clarifications,
+                )
+                for fid in decision.additional_file_ids:
+                    if fid in valid_ids and fid not in run.selected_file_ids:
+                        run.selected_file_ids.append(fid)
+                        newly_added.append(fid)
+
+            if newly_added:
+                self.state_store.update_run(run)
+                names = [self.registry.get_metadata(fid).filename for fid in newly_added]
+                await _emit(
+                    on_progress,
+                    "discovering",
+                    "Confirmed file(s): " + ", ".join(names),
+                    {"added_file_ids": newly_added},
+                )
+
+            if not run.selected_file_ids:
+                raise OrchestratorError(
+                    "No files selected after clarification. Please select files in the sidebar."
+                )
+
             staged_inputs, profiles = self._stage_and_profile(
                 file_ids=run.selected_file_ids,
                 staging_dir=staging_dir,
@@ -1099,9 +1352,11 @@ class AnalyticsOrchestrator:
         run.status = RunStatus.RUNNING
         run.messages.append({"role": "user", "type": "refinement", "content": cleaned})
 
-        # Allow refinements to pull in additional explicitly mentioned files too.
-        if re.search(r"\.(csv|xlsx|xls)\b", cleaned, re.IGNORECASE):
+        # Allow refinements to pull in additional explicitly or contextually mentioned files.
+        if re.search(r"\.(csv|xlsx|xls)\b", cleaned, re.IGNORECASE) or '"' in cleaned or "'" in cleaned:
             self.registry.refresh()
+        all_files = self.registry.list_files()
+        valid_ids = {f.file_id for f in all_files}
         mentioned = self.registry.find_explicitly_mentioned_files(cleaned)
         added = [m for m in mentioned if m.file_id not in run.selected_file_ids]
         if added:
@@ -1114,6 +1369,27 @@ class AnalyticsOrchestrator:
                 + ", ".join(m.filename for m in added),
                 {"added_file_ids": [m.file_id for m in added]},
             )
+        elif self._needs_contextual_file_resolution(cleaned, run.selected_file_ids, all_files):
+            file_decision = await self._run_contextual_file_resolver(
+                prompt=cleaned,
+                current_file_ids=run.selected_file_ids,
+                all_files=all_files,
+                clarifications=run.clarifications,
+            )
+            if file_decision.action == "select":
+                llm_added: list[str] = []
+                for fid in file_decision.additional_file_ids:
+                    if fid in valid_ids and fid not in run.selected_file_ids:
+                        run.selected_file_ids.append(fid)
+                        llm_added.append(fid)
+                if llm_added:
+                    names = [self.registry.get_metadata(fid).filename for fid in llm_added]
+                    await _emit(
+                        on_progress,
+                        "discovering",
+                        "Contextually added file(s) in refinement: " + ", ".join(names),
+                        {"added_file_ids": llm_added},
+                    )
 
         self.state_store.update_run(run)
         self.state_store.append_event(run.run_id, "refinement_requested", {"prompt": cleaned})

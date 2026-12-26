@@ -621,3 +621,166 @@ def transform(inputs):
     )
 
 
+async def test_contextual_llm_file_resolver_handles_typos_and_ambiguous_clarification(
+    tmp_path: Path,
+) -> None:
+    downloads = tmp_path / "Downloads"
+    staging = tmp_path / "staging"
+    downloads.mkdir()
+
+    (downloads / "board_fac.csv").write_text(
+        "id,board_name\n101,Central Clinic\n", encoding="utf-8"
+    )
+    (downloads / "SCM Staging Area - Hefa list.csv").write_text(
+        "hefa_id,scm_name\n101,Central Clinic SCM\n", encoding="utf-8"
+    )
+    # Shorter decoy that character-ratio fuzzy matching (difflib) might mis-score!
+    (downloads / "hefa_2024.csv").write_text(
+        "hefa_id,old_name\n101,Legacy\n", encoding="utf-8"
+    )
+
+    registry = FileRegistry([downloads])
+    by_name = {m.filename: m.file_id for m in registry.refresh()}
+    board_id = by_name["board_fac.csv"]
+    scm_id = by_name["SCM Staging Area - Hefa list.csv"]
+    old_id = by_name["hefa_2024.csv"]
+
+    state_store = StateStore(db_path=tmp_path / "state.db")
+    settings = AppSettings(
+        allowlisted_folders=[str(downloads)], output_dir=str(tmp_path / "out")
+    )
+    secret_store = SecretStore(backend=InMemoryKeyringBackend())
+
+    # Scenario A: Typo in quoted filename ("SCM Stagin Area - Hefa list.csv") -> LLM resolves exact file_id!
+    def fake_resolver_typo(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        # Verify catalog sent to resolver contains metadata ONLY (no cell values like "Central Clinic").
+        prompt_text = "\n".join(
+            str(getattr(part, "content", ""))
+            for msg in messages
+            if isinstance(msg, ModelRequest)
+            for part in msg.parts
+        )
+        assert "Central Clinic" not in prompt_text
+        assert "SCM Staging Area - Hefa list.csv" in prompt_text
+        return _structured_response(
+            info,
+            {
+                "action": "select",
+                "additional_file_ids": [scm_id, "f_invented_ignored"],
+                "reasoning": "Matched typo 'SCM Stagin Area - Hefa list.csv' to 'SCM Staging Area - Hefa list.csv'.",
+            },
+        )
+
+    def fake_analyst(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return _structured_response(
+            info,
+            {
+                "action": "plan",
+                "plan": {
+                    "summary": "Inner join board_fac and SCM Staging Area - Hefa list.",
+                    "selected_file_ids": [board_id, scm_id],
+                    "primary_file_id": board_id,
+                    "join_keys": ["id", "hefa_id"],
+                    "steps": [{"step_number": 1, "description": "Inner merge"}],
+                    "assumptions": [],
+                },
+            },
+        )
+
+    def fake_coder(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        code = f"""
+import pandas as pd
+def transform(inputs):
+    a = pd.read_csv(inputs["{board_id}"]["path"], dtype=str).rename(columns={{"id": "uid"}})
+    b = pd.read_csv(inputs["{scm_id}"]["path"], dtype=str).rename(columns={{"hefa_id": "uid"}})
+    return a.merge(b, on="uid", how="inner")
+"""
+        return _structured_response(
+            info,
+            {
+                "plan_summary": "Merged board_fac with SCM Staging Area - Hefa list.",
+                "primary_file_id": board_id,
+                "python_code": code,
+            },
+        )
+
+    def unused_critic(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("No critic needed")
+
+    orch_typo = AnalyticsOrchestrator(
+        registry=registry,
+        state_store=state_store,
+        settings=settings,
+        secret_store=secret_store,
+        staging_root=staging,
+        file_resolver_model=FunctionModel(fake_resolver_typo),
+        analyst_model=FunctionModel(fake_analyst),
+        coder_model=FunctionModel(fake_coder),
+        critic_model=FunctionModel(unused_critic),
+    )
+
+    out_a = await orch_typo.start_run(
+        'Merge selected file with "SCM Stagin Area - Hefa list.csv"',
+        selected_file_ids=[board_id],
+    )
+    assert out_a.status == RunStatus.AWAITING_APPROVAL, out_a.error
+    assert out_a.preview is not None
+    staged_a = [s.filename for s in out_a.preview.staged_inputs]
+    assert staged_a == ["board_fac.csv", "SCM Staging Area - Hefa list.csv"]
+    assert "hefa_2024.csv" not in staged_a
+
+    # Scenario B: Ambiguous mention ("the hefa file") -> pauses for Clarification Card -> resumes with chosen file!
+    def fake_resolver_ambig(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return _structured_response(
+            info,
+            {
+                "action": "clarify",
+                "additional_file_ids": [],
+                "clarification": {
+                    "question": "Which Hefa file should I include?",
+                    "reason": "Two matching Hefa files were found in Downloads.",
+                    "options": [
+                        {
+                            "label": "SCM Staging Area - Hefa list.csv",
+                            "value": "SCM Staging Area - Hefa list.csv",
+                        },
+                        {"label": "hefa_2024.csv", "value": "hefa_2024.csv"},
+                    ],
+                    "allow_free_text": True,
+                },
+                "reasoning": f"Both {scm_id} and {old_id} match 'hefa'.",
+            },
+        )
+
+    orch_ambig = AnalyticsOrchestrator(
+        registry=registry,
+        state_store=state_store,
+        settings=settings,
+        secret_store=secret_store,
+        staging_root=staging,
+        file_resolver_model=FunctionModel(fake_resolver_ambig),
+        analyst_model=FunctionModel(fake_analyst),
+        coder_model=FunctionModel(fake_coder),
+        critic_model=FunctionModel(unused_critic),
+    )
+
+    paused = await orch_ambig.start_run(
+        "Merge selected file along with the hefa file",
+        selected_file_ids=[board_id],
+    )
+    assert paused.status == RunStatus.AWAITING_CLARIFICATION
+    assert paused.clarification is not None
+    assert "Which Hefa file" in paused.clarification.question
+
+    resumed = await orch_ambig.resume_after_clarification(
+        paused.run.run_id, "SCM Staging Area - Hefa list.csv"
+    )
+    assert resumed.status == RunStatus.AWAITING_APPROVAL, resumed.error
+    assert resumed.preview is not None
+    assert [s.filename for s in resumed.preview.staged_inputs] == [
+        "board_fac.csv",
+        "SCM Staging Area - Hefa list.csv",
+    ]
+
+
+
